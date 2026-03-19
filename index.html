@@ -1,0 +1,169 @@
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>محرك الصوت الاحترافي v4.0</title>
+    <style>
+:root { --primary: #00d1b2; --dark: #0a0a0a; --gray: #1a1a1a; --accent: #ffdd57; --purple: #9b59b6; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--dark); color: white; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; }
+        
+        .studio-card { background: var(--gray); padding: 35px; border-radius: 30px; box-shadow: 0 25px 70px rgba(0,0,0,1); width: 500px; border: 1px solid #333; }
+        
+        /* تكبير العناوين والجمل */
+        h3 { 
+            text-align: center; 
+            margin: 0 0 10px 0; 
+            color: var(--primary); 
+            font-size: 2.5rem; /* حجم كبير للعنوان الرئيسي */
+            letter-spacing: 3px;
+        }
+
+        .alert-text { 
+            text-align: center; 
+            color: #ff3860; 
+            font-size: 1.2rem; /* حجم أكبر للجملة التنبيهية */
+            margin-bottom: 25px; 
+            font-weight: bold;
+            display: block;
+        }
+
+        /* المرئيات */
+        .visualizer-container { display: flex; gap: 15px; height: 150px; margin-bottom: 25px; }
+        .meter-track { width: 18px; background: #000; border-radius: 20px; position: relative; overflow: hidden; border: 1px solid #333; }
+        #inputMeter { position: absolute; bottom: 0; width: 100%; height: 0%; background: linear-gradient(to top, #2ecc71, #f1c40f, #e74c3c); transition: height 0.05s; }
+        canvas { flex-grow: 1; background: #000; border-radius: 20px; border: 1px solid #333; }
+
+        /* الأزرار والمنزلقات */
+        .control-panel { display: grid; gap: 12px; margin-bottom: 25px; }
+        .control-box { background: #2a2a2a; padding: 15px; border-radius: 15px; border-left: 4px solid #444; }
+        label { display: flex; justify-content: space-between; font-size: 0.85em; margin-bottom: 8px; font-weight: bold; }
+        input[type="range"] { width: 100%; accent-color: var(--primary); cursor: pointer; }
+        .val { color: var(--primary); font-family: monospace; font-size: 1.1em; }
+
+        .btns { display: flex; gap: 10px; }
+        button { flex: 1; padding: 16px; border: none; border-radius: 12px; font-weight: bold; cursor: pointer; font-size: 1rem; transition: 0.3s; }
+        #startBtn { background: var(--primary); color: #000; }
+        #stopBtn { background: #ff3860; color: white; }
+        button:disabled { opacity: 0.1; cursor: not-allowed; }
+
+        .latency-badge { text-align: center; font-size: 0.75em; color: #666; margin-top: 15px; letter-spacing: 1px; }
+    </style>
+</head>
+<body>
+
+<div class="studio-card">
+    <h3>LIVE MIC</h3>
+    <span class="alert-text">(تأكد من تحديد جهاز الادخال والاخراج من اعدادات جهازك)</span>
+    
+    <div class="visualizer-container">
+        <div class="meter-track"><div id="inputMeter"></div></div>
+        <canvas id="visualizer"></canvas>
+    </div>
+---
+
+
+    <div class="control-panel">
+        <div class="control-box" style="border-left-color: var(--accent);">
+            <label> حساسية المايكروفون <span class="val" id="inputVal">1.0</span></label>
+            <input type="range" id="inputSlider" min="0" max="3" step="0.1" value="1">
+        </div>
+        <div class="control-box" style="border-left-color: #3498db;">
+            <label>مستوى العزل  <span class="val" id="filterVal">صافي</span></label>
+            <input type="range" id="filterSlider" min="1000" max="20000" step="100" value="20000">
+        </div>
+        <div class="control-box">
+            <label>تضخيم الصوت  <span class="val" id="gainVal">1.0</span></label>
+            <input type="range" id="gainSlider" min="0" max="5" step="0.1" value="1">
+        </div>
+    </div>
+
+    <div class="btns">
+        <button id="startBtn">تشغيل النظام</button>
+        <button id="stopBtn" disabled>إيقاف</button>
+    </div>
+
+    <div class="latency-badge" id="latencyDisplay">STATUS: STANDBY</div>
+</div>
+
+<script>
+    let audioCtx, source, inputNode, gainNode, filterNode, analyser, animationId;
+    const canvas = document.getElementById('visualizer');
+    const canvasCtx = canvas.getContext('2d');
+    const inputMeter = document.getElementById('inputMeter');
+
+    function draw() {
+        animationId = requestAnimationFrame(draw);
+        const bufferLength = analyser.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+        analyser.getByteFrequencyData(dataArray);
+
+        // حساب شدة الصوت للمقياس الاحترافي
+        let sum = 0;
+        for(let i = 0; i < bufferLength; i++) sum += dataArray[i];
+        let average = sum / bufferLength;
+        
+        // تحويل القيمة لنسبة مئوية مع لمسة نعومة
+        let meterHeight = Math.min(average * 1.8, 100); 
+        inputMeter.style.height = meterHeight + "%";
+
+        // رسم الترددات
+        canvasCtx.fillStyle = '#000';
+        canvasCtx.fillRect(0, 0, canvas.width, canvas.height);
+        const barWidth = (canvas.width / bufferLength) * 2.5;
+        for(let i = 0; i < bufferLength; i++) {
+            let h = dataArray[i] / 2;
+            canvasCtx.fillStyle = `hsl(${180 + i}, 100%, 50%)`;
+            canvasCtx.fillRect(i * barWidth, canvas.height - h, barWidth - 1, h);
+        }
+    }
+
+    document.getElementById('startBtn').onclick = async () => {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 0 });
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+            });
+
+            source = audioCtx.createMediaStreamSource(stream);
+            inputNode = audioCtx.createGain();
+            filterNode = audioCtx.createBiquadFilter();
+            gainNode = audioCtx.createGain();
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 128;
+
+            filterNode.type = 'lowpass';
+            
+            source.connect(inputNode);
+            inputNode.connect(filterNode);
+            filterNode.connect(gainNode);
+            gainNode.connect(analyser);
+            gainNode.connect(audioCtx.destination);
+
+            draw();
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('stopBtn').disabled = false;
+            document.getElementById('latencyDisplay').innerText = `LATENCY: ${(audioCtx.baseLatency * 1000).toFixed(2)} ms`;
+        } catch (e) { alert("تأكد من الميكروفون"); }
+    };
+
+    // ربط المنزلقات برمجياً
+    document.getElementById('inputSlider').oninput = (e) => {
+        let v = e.target.value; document.getElementById('inputVal').innerText = v;
+        if(inputNode) inputNode.gain.setTargetAtTime(v, audioCtx.currentTime, 0.01);
+    };
+
+    document.getElementById('filterSlider').oninput = (e) => {
+        let v = e.target.value; document.getElementById('filterVal').innerText = v > 18000 ? "صافي" : v + "Hz";
+        if(filterNode) filterNode.frequency.setTargetAtTime(v, audioCtx.currentTime, 0.01);
+    };
+
+    document.getElementById('gainSlider').oninput = (e) => {
+        let v = e.target.value; document.getElementById('gainVal').innerText = v;
+        if(gainNode) gainNode.gain.setTargetAtTime(v, audioCtx.currentTime, 0.01);
+    };
+
+    document.getElementById('stopBtn').onclick = () => location.reload();
+</script>
+</body>
+</html>
